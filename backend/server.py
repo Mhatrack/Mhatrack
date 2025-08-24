@@ -238,6 +238,53 @@ async def get_all_counting_points(current_user: User = Depends(get_current_user)
     points = await db.counting_points.find().to_list(1000)
     return [CountingPoint(**point) for point in points]
 
+@api_router.put("/admin/points/{point_id}")
+async def update_counting_point(point_id: str, point_update: CountingPointCreate, current_user: User = Depends(get_current_user)):
+    if current_user.role != "admin":
+        raise HTTPException(status_code=403, detail="Admin access required")
+    
+    result = await db.counting_points.update_one(
+        {"id": point_id},
+        {"$set": point_update.dict()}
+    )
+    
+    if result.matched_count == 0:
+        raise HTTPException(status_code=404, detail="Counting point not found")
+    
+    return {"message": "Counting point updated successfully"}
+
+@api_router.delete("/admin/points/{point_id}")
+async def delete_counting_point(point_id: str, current_user: User = Depends(get_current_user)):
+    if current_user.role != "admin":
+        raise HTTPException(status_code=403, detail="Admin access required")
+    
+    # Delete the point
+    result = await db.counting_points.delete_one({"id": point_id})
+    if result.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Counting point not found")
+    
+    # Delete all count records for this point
+    await db.count_records.delete_many({"point_id": point_id})
+    
+    return {"message": "Counting point deleted successfully"}
+
+@api_router.put("/admin/points/{point_id}/toggle")
+async def toggle_point_status(point_id: str, current_user: User = Depends(get_current_user)):
+    if current_user.role != "admin":
+        raise HTTPException(status_code=403, detail="Admin access required")
+    
+    point = await db.counting_points.find_one({"id": point_id})
+    if not point:
+        raise HTTPException(status_code=404, detail="Counting point not found")
+    
+    new_status = not point.get("is_active", True)
+    await db.counting_points.update_one(
+        {"id": point_id},
+        {"$set": {"is_active": new_status}}
+    )
+    
+    return {"message": f"Point {'activated' if new_status else 'deactivated'} successfully", "is_active": new_status}
+
 @api_router.put("/admin/points/{point_id}/assign")
 async def assign_user_to_point(point_id: str, user_ids: List[str], current_user: User = Depends(get_current_user)):
     if current_user.role != "admin":

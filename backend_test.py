@@ -1049,7 +1049,6 @@ def test_data_integrity(results, user_token, admin_token):
                                         
                                         # Check timestamp format (should be ISO format)
                                         try:
-                                            from datetime import datetime
                                             datetime.fromisoformat(first_entry["timestamp"].replace("Z", "+00:00"))
                                             results.log_pass("Timestamp format verification (UTC)")
                                         except ValueError:

@@ -354,9 +354,12 @@ const CountingInterface = ({ pointId }) => {
         <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex justify-between items-center py-6">
             <div>
-              <a href="#/" className="text-blue-600 hover:text-blue-800 font-medium">
+              <button 
+                onClick={() => window.location.hash = '#/'}
+                className="text-blue-600 hover:text-blue-800 font-medium"
+              >
                 ← Ana Sayfaya Dön
-              </a>
+              </button>
               <h1 className="text-2xl font-bold text-gray-900 mt-2">{point?.name}</h1>
               <p className="text-gray-600">{point?.address}</p>
             </div>

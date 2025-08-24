@@ -1098,35 +1098,63 @@ def make_request(method, endpoint, data=None, headers=None, expected_status=200)
         raise Exception(f"Request failed: {str(e)}")
 
 def main():
-    """Run all backend tests"""
-    print("🚀 Starting Backend API Tests for Pedestrian Counting Platform")
+    """Run all backend tests - focusing on NEW enhanced features"""
+    print("🚀 Starting ENHANCED Backend API Tests for Pedestrian Counting Platform")
     print(f"Testing against: {BASE_URL}")
+    print("🎯 Focus: Testing NEW enhanced features extensively")
     
     results = TestResults()
+    
+    # Quick verification of existing features
+    print("\n" + "="*60)
+    print("QUICK VERIFICATION OF EXISTING FEATURES")
+    print("="*60)
     
     # Initialize system
     test_system_initialization(results)
     
-    # Test authentication
+    # Test authentication (quick verification)
     admin_token, user_token = test_authentication(results)
     
-    # Test user management
+    # Test basic user management (quick verification)
     test_user_management(results, admin_token, user_token)
     
-    # Test counting point management
+    # Test basic counting point management (quick verification)
     point_id = test_counting_point_management(results, admin_token, user_token)
     
-    # Test user point access
+    # Test user point access (quick verification)
     test_user_point_access(results, user_token, point_id)
     
-    # Test counting functionality
+    # Test basic counting functionality (quick verification)
     test_counting_functionality(results, user_token, point_id)
+    
+    # EXTENSIVE TESTING OF NEW FEATURES
+    print("\n" + "="*60)
+    print("EXTENSIVE TESTING OF NEW ENHANCED FEATURES")
+    print("="*60)
+    
+    # Test NEW enhanced user management APIs
+    test_enhanced_user_management(results, admin_token, user_token)
+    
+    # Test NEW enhanced point management APIs
+    test_enhanced_point_management(results, admin_token, user_token)
+    
+    # Test NEW reporting system APIs
+    test_reporting_system(results, admin_token, user_token)
+    
+    # Test NEW auto-reset functionality
+    test_auto_reset_functionality(results, admin_token)
+    
+    # Test NEW data integrity features
+    test_data_integrity(results, user_token, admin_token)
     
     # Print summary
     success = results.summary()
     
     if success:
         print("\n🎉 All backend tests passed!")
+        print("✅ Core features verified")
+        print("✅ Enhanced features thoroughly tested")
         return 0
     else:
         print(f"\n💥 {results.failed} backend tests failed!")

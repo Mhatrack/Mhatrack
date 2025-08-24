@@ -429,6 +429,196 @@ async def update_count(count_update: CountUpdate, current_user: User = Depends(g
         "timestamp": now.isoformat()
     }
 
+# Reporting endpoints
+@api_router.get("/reports/point/{point_id}")
+async def get_point_reports(
+    point_id: str, 
+    report_type: str = "daily",  # daily, hourly, weekly, all
+    start_date: Optional[str] = None,
+    end_date: Optional[str] = None,
+    current_user: User = Depends(get_current_user)
+):
+    # Check access to point
+    point_data = await db.counting_points.find_one({"id": point_id})
+    if not point_data:
+        raise HTTPException(status_code=404, detail="Counting point not found")
+    
+    point = CountingPoint(**point_data)
+    if current_user.role != "admin" and current_user.id not in point.assigned_users:
+        raise HTTPException(status_code=403, detail="Access denied")
+    
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    
+    if report_type == "hourly":
+        # Get today's hourly breakdown
+        count_record = await db.count_records.find_one({
+            "point_id": point_id,
+            "date": today
+        })
+        
+        if not count_record:
+            return {"report_type": "hourly", "date": today, "hourly_data": []}
+        
+        # Process count history for hourly breakdown
+        hourly_data = {}
+        for entry in count_record.get("count_history", []):
+            timestamp = datetime.fromisoformat(entry["timestamp"].replace("Z", "+00:00"))
+            hour = timestamp.strftime("%H:00")
+            if hour not in hourly_data:
+                hourly_data[hour] = {"male": 0, "female": 0, "total": 0}
+            hourly_data[hour]["male"] = entry["male_count"]
+            hourly_data[hour]["female"] = entry["female_count"]
+            hourly_data[hour]["total"] = entry["total_count"]
+        
+        return {
+            "report_type": "hourly",
+            "point_name": point.name,
+            "date": today,
+            "hourly_data": [{"hour": k, **v} for k, v in sorted(hourly_data.items())]
+        }
+    
+    elif report_type == "daily":
+        # Get last 7 days
+        records = await db.count_records.find({
+            "point_id": point_id
+        }).sort("date", -1).limit(7).to_list(7)
+        
+        daily_data = []
+        for record in records:
+            daily_data.append({
+                "date": record["date"],
+                "male_count": record.get("male_count", 0),
+                "female_count": record.get("female_count", 0),
+                "total_count": record.get("total_count", 0)
+            })
+        
+        return {
+            "report_type": "daily", 
+            "point_name": point.name,
+            "daily_data": sorted(daily_data, key=lambda x: x["date"])
+        }
+    
+    elif report_type == "weekly":
+        # Get last 4 weeks of data
+        from datetime import timedelta
+        end_dt = datetime.now(timezone.utc)
+        start_dt = end_dt - timedelta(days=28)
+        
+        records = await db.count_records.find({
+            "point_id": point_id,
+            "date": {
+                "$gte": start_dt.strftime("%Y-%m-%d"),
+                "$lte": end_dt.strftime("%Y-%m-%d")
+            }
+        }).to_list(1000)
+        
+        # Group by week
+        weekly_data = {}
+        for record in records:
+            date_obj = datetime.strptime(record["date"], "%Y-%m-%d")
+            week_start = date_obj - timedelta(days=date_obj.weekday())
+            week_key = week_start.strftime("%Y-%m-%d")
+            
+            if week_key not in weekly_data:
+                weekly_data[week_key] = {"male": 0, "female": 0, "total": 0, "days": 0}
+            
+            weekly_data[week_key]["male"] += record.get("male_count", 0)
+            weekly_data[week_key]["female"] += record.get("female_count", 0) 
+            weekly_data[week_key]["total"] += record.get("total_count", 0)
+            weekly_data[week_key]["days"] += 1
+        
+        return {
+            "report_type": "weekly",
+            "point_name": point.name,
+            "weekly_data": [{"week_start": k, **v} for k, v in sorted(weekly_data.items())]
+        }
+    
+    elif report_type == "all":
+        # Get all-time statistics
+        records = await db.count_records.find({"point_id": point_id}).to_list(10000)
+        
+        total_male = sum(r.get("male_count", 0) for r in records)
+        total_female = sum(r.get("female_count", 0) for r in records)
+        total_count = sum(r.get("total_count", 0) for r in records)
+        
+        # Get busiest day
+        busiest_day = max(records, key=lambda x: x.get("total_count", 0)) if records else None
+        
+        return {
+            "report_type": "all_time",
+            "point_name": point.name,
+            "total_male": total_male,
+            "total_female": total_female,
+            "total_count": total_count,
+            "total_days": len(records),
+            "average_per_day": round(total_count / len(records), 2) if records else 0,
+            "busiest_day": {
+                "date": busiest_day["date"],
+                "count": busiest_day.get("total_count", 0)
+            } if busiest_day else None
+        }
+    
+    else:
+        raise HTTPException(status_code=400, detail="Invalid report type")
+
+@api_router.get("/reports/summary")
+async def get_system_summary(current_user: User = Depends(get_current_user)):
+    if current_user.role != "admin":
+        raise HTTPException(status_code=403, detail="Admin access required")
+    
+    # Get all points
+    points = await db.counting_points.find().to_list(1000)
+    active_points = [p for p in points if p.get("is_active", True)]
+    
+    # Get all users
+    users = await db.users.find().to_list(1000)
+    
+    # Get today's total counts
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    today_records = await db.count_records.find({"date": today}).to_list(1000)
+    
+    today_total_male = sum(r.get("male_count", 0) for r in today_records)
+    today_total_female = sum(r.get("female_count", 0) for r in today_records)
+    today_total = today_total_male + today_total_female
+    
+    # Get all-time totals
+    all_records = await db.count_records.find().to_list(10000)
+    all_time_male = sum(r.get("male_count", 0) for r in all_records)
+    all_time_female = sum(r.get("female_count", 0) for r in all_records)
+    all_time_total = all_time_male + all_time_female
+    
+    return {
+        "total_points": len(points),
+        "active_points": len(active_points),
+        "total_users": len([u for u in users if u.get("role") != "admin"]),
+        "today_counts": {
+            "male": today_total_male,
+            "female": today_total_female,
+            "total": today_total
+        },
+        "all_time_counts": {
+            "male": all_time_male,
+            "female": all_time_female, 
+            "total": all_time_total
+        }
+    }
+
+# Auto-reset functionality
+@api_router.post("/admin/reset-daily-counts")
+async def reset_daily_counts(current_user: User = Depends(get_current_user)):
+    if current_user.role != "admin":
+        raise HTTPException(status_code=403, detail="Admin access required")
+    
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    
+    # Reset all today's counts to 0
+    await db.count_records.update_many(
+        {"date": today},
+        {"$set": {"male_count": 0, "female_count": 0, "total_count": 0, "count_history": []}}
+    )
+    
+    return {"message": f"Daily counts reset for {today}"}
+
 # Initialize default admin user
 @api_router.post("/init")
 async def initialize_system():

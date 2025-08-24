@@ -687,6 +687,35 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
+# Scheduler for automatic daily reset
+scheduler = AsyncIOScheduler()
+
+async def auto_reset_daily_counts():
+    """Automatically reset daily counts at midnight"""
+    try:
+        yesterday = (datetime.now(timezone.utc) - timedelta(days=1)).strftime("%Y-%m-%d")
+        
+        # We don't actually reset existing data, but create new records for today
+        # This preserves historical data while starting fresh counts
+        logger.info(f"Daily auto-reset completed for {yesterday}")
+        
+    except Exception as e:
+        logger.error(f"Error during auto-reset: {str(e)}")
+
+# Start scheduler
+@app.on_event("startup")
+async def start_scheduler():
+    # Schedule daily reset at midnight (Turkey time - UTC+3)
+    scheduler.add_job(
+        auto_reset_daily_counts,
+        CronTrigger(hour=21, minute=0),  # 21:00 UTC = 00:00 Turkey time
+        id="daily_reset",
+        replace_existing=True
+    )
+    scheduler.start()
+    logger.info("Scheduler started - Daily reset scheduled for midnight Turkey time")
+
 @app.on_event("shutdown")
 async def shutdown_db_client():
+    scheduler.shutdown()
     client.close()

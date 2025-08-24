@@ -171,6 +171,55 @@ async def get_users(current_user: User = Depends(get_current_user)):
     users = await db.users.find().to_list(1000)
     return [User(**user) for user in users]
 
+@api_router.delete("/admin/users/{user_id}")
+async def delete_user(user_id: str, current_user: User = Depends(get_current_user)):
+    if current_user.role != "admin":
+        raise HTTPException(status_code=403, detail="Admin access required")
+    
+    # Don't allow deleting yourself
+    if user_id == current_user.id:
+        raise HTTPException(status_code=400, detail="Cannot delete your own account")
+    
+    result = await db.users.delete_one({"id": user_id})
+    if result.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="User not found")
+    
+    # Remove user from all counting point assignments
+    await db.counting_points.update_many(
+        {"assigned_users": user_id},
+        {"$pull": {"assigned_users": user_id}}
+    )
+    
+    return {"message": "User deleted successfully"}
+
+@api_router.put("/admin/users/{user_id}")
+async def update_user(user_id: str, user_update: UserCreate, current_user: User = Depends(get_current_user)):
+    if current_user.role != "admin":
+        raise HTTPException(status_code=403, detail="Admin access required")
+    
+    # Check if user exists
+    existing_user = await db.users.find_one({"id": user_id})
+    if not existing_user:
+        raise HTTPException(status_code=404, detail="User not found")
+    
+    # Check if new username conflicts with another user
+    username_conflict = await db.users.find_one({"username": user_update.username, "id": {"$ne": user_id}})
+    if username_conflict:
+        raise HTTPException(status_code=400, detail="Username already exists")
+    
+    update_dict = user_update.dict()
+    if update_dict["password"]:
+        update_dict["password_hash"] = hash_password(update_dict.pop("password"))
+    else:
+        update_dict.pop("password")
+    
+    await db.users.update_one(
+        {"id": user_id},
+        {"$set": update_dict}
+    )
+    
+    return {"message": "User updated successfully"}
+
 # Counting point management
 @api_router.post("/admin/points", response_model=CountingPoint)
 async def create_counting_point(point_create: CountingPointCreate, current_user: User = Depends(get_current_user)):
